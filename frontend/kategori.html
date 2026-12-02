@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kategori · Peminjaman Alat</title>
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<script src="app.js" defer></script>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  body{font-family:'Barlow',system-ui,sans-serif;background:#EEF1F4;color:#1B2733}
+  .judul{font-family:'Barlow Condensed','Barlow',sans-serif;letter-spacing:.01em}
+  dialog::backdrop{background:rgba(27,39,51,.55)}
+  :focus-visible{outline:3px solid #F2B705;outline-offset:2px}
+  .inp{width:100%;border:1px solid #B8C2CC;border-radius:6px;padding:.5rem .75rem;background:#fff}
+  .inp:focus{border-color:#3D5A73}
+</style>
+</head>
+<body class="min-h-screen md:flex">
+
+<aside class="bg-[#1B2733] text-white md:w-56 md:min-h-screen shrink-0">
+  <div class="px-5 py-5 judul text-2xl font-bold">Peminjaman<br>Alat</div>
+  <nav class="flex md:flex-col text-sm font-medium">
+    <a href="alat.html" class="px-5 py-3 border-l-4 border-transparent hover:bg-white/5">Alat</a>
+    <a href="kategori.html" class="px-5 py-3 border-l-4 border-[#F2B705] bg-white/10">Kategori</a>
+    <a href="peminjaman.html" class="px-5 py-3 border-l-4 border-transparent hover:bg-white/5">Peminjaman</a>
+  </nav>
+</aside>
+
+<main class="flex-1 p-5 md:p-10 max-w-4xl">
+  <div class="flex flex-wrap items-end justify-between gap-3 mb-6">
+    <div>
+      <h1 class="judul text-4xl font-bold">Kategori alat</h1>
+      <p class="text-slate-600">Kelompokkan alat agar mudah dicari.</p>
+    </div>
+    <button id="btnTambah" class="bg-[#F2B705] hover:bg-[#d9a404] text-[#1B2733] font-semibold px-4 py-2 rounded-md">Tambah kategori</button>
+  </div>
+
+  <div class="bg-white rounded-lg border border-slate-300 overflow-x-auto">
+    <table class="w-full text-left text-sm">
+      <thead class="bg-slate-100 text-slate-600">
+        <tr>
+          <th class="px-4 py-3 font-semibold">Nama kategori</th>
+          <th class="px-4 py-3 font-semibold">Keterangan</th>
+          <th class="px-4 py-3"></th>
+        </tr>
+      </thead>
+      <tbody id="isi"></tbody>
+    </table>
+  </div>
+</main>
+
+<dialog id="dlg" class="m-auto w-[min(28rem,92vw)] rounded-lg p-0 shadow-xl">
+  <form id="form" class="p-6 space-y-4">
+    <h2 id="dlgJudul" class="judul text-2xl font-bold"></h2>
+    <label class="block text-sm font-medium">Nama kategori
+      <input name="nama_kategori" required class="inp mt-1"></label>
+    <label class="block text-sm font-medium">Keterangan
+      <textarea name="keterangan" rows="3" class="inp mt-1"></textarea></label>
+    <div class="flex justify-end gap-2 pt-2">
+      <button type="button" id="batal" class="px-4 py-2 rounded-md border border-slate-300">Batal</button>
+      <button class="px-4 py-2 rounded-md bg-[#1B2733] text-white font-semibold">Simpan</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="fixed bottom-5 right-5 hidden px-4 py-3 rounded-md text-white text-sm"></div>
+
+<script>
+// Jika dibuka lewat server (http://localhost:5000) pakai alamat relatif; jika dibuka langsung dari file, arahkan ke server
+const API = location.protocol === "file:" ? "http://localhost:5000/api" : "/api";
+const $ = s => document.querySelector(s);
+let data = [], editId = null;
+
+function info(teks, galat = false) {
+  const t = $("#toast");
+  t.textContent = teks;
+  t.className = "fixed bottom-5 right-5 px-4 py-3 rounded-md text-white text-sm " + (galat ? "bg-[#B3261E]" : "bg-[#1B2733]");
+  setTimeout(() => t.classList.add("hidden"), 3000);
+}
+async function req(url, opsi) {
+  let r;
+  try { r = await fetch(API + url, opsi); }
+  catch { throw new Error("Tidak bisa terhubung ke server"); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || "Permintaan gagal");
+  return d;
+}
+const kirim = (m, d) => ({ method: m, headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+async function muat() {
+  try {
+    data = await req("/kategori_alat");
+    $("#isi").innerHTML = data.length ? data.map(k => `
+      <tr class="border-t border-slate-200">
+        <td class="px-4 py-3 font-medium">${esc(k.nama_kategori)}</td>
+        <td class="px-4 py-3 text-slate-600">${esc(k.keterangan)}</td>
+        <td class="px-4 py-3 text-right whitespace-nowrap">
+          <button onclick="ubah(${k.id})" class="text-[#3D5A73] font-medium hover:underline mr-3">Ubah</button>
+          <button onclick="hapus(${k.id})" class="text-[#B3261E] font-medium hover:underline">Hapus</button>
+        </td>
+      </tr>`).join("")
+      : `<tr><td colspan="3" class="px-4 py-8 text-center text-slate-500">Belum ada kategori. Klik "Tambah kategori" untuk memulai.</td></tr>`;
+  } catch {
+    $("#isi").innerHTML = `<tr><td colspan="3" class="px-4 py-8 text-center text-[#B3261E]">Tidak bisa terhubung ke server. Pastikan backend berjalan di localhost:5000.</td></tr>`;
+  }
+}
+
+function buka(k) {
+  editId = k?.id ?? null;
+  $("#dlgJudul").textContent = k ? "Ubah kategori" : "Tambah kategori";
+  const f = $("#form");
+  f.reset();
+  if (k) { f.nama_kategori.value = k.nama_kategori ?? ""; f.keterangan.value = k.keterangan ?? ""; }
+  $("#dlg").showModal();
+}
+const ubah = id => buka(data.find(k => k.id == id));
+
+async function hapus(id) {
+  if (!confirm("Hapus kategori ini?")) return;
+  try { await req("/kategori_alat/" + id, { method: "DELETE" }); info("Kategori dihapus"); muat(); }
+  catch (e) { info(e.message, true); }
+}
+
+$("#btnTambah").onclick = () => buka();
+$("#batal").onclick = () => $("#dlg").close();
+$("#form").onsubmit = async e => {
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData(e.target));
+  try {
+    editId ? await req("/kategori_alat/" + editId, kirim("PATCH", d)) : await req("/kategori_alat", kirim("POST", d));
+    $("#dlg").close();
+    info("Kategori disimpan");
+    muat();
+  } catch (e) { info(e.message, true); }
+};
+muat();
+</script>
+</body>
+</html>

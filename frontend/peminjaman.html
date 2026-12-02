@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Peminjaman · Peminjaman Alat</title>
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<script src="app.js" defer></script>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  body{font-family:'Barlow',system-ui,sans-serif;background:#EEF1F4;color:#1B2733}
+  .judul{font-family:'Barlow Condensed','Barlow',sans-serif;letter-spacing:.01em}
+  dialog::backdrop{background:rgba(27,39,51,.55)}
+  :focus-visible{outline:3px solid #F2B705;outline-offset:2px}
+  .inp{width:100%;border:1px solid #B8C2CC;border-radius:6px;padding:.5rem .75rem;background:#fff}
+  .inp:focus{border-color:#3D5A73}
+</style>
+</head>
+<body class="min-h-screen md:flex">
+
+<aside class="bg-[#1B2733] text-white md:w-56 md:min-h-screen shrink-0">
+  <div class="px-5 py-5 judul text-2xl font-bold">Peminjaman<br>Alat</div>
+  <nav class="flex md:flex-col text-sm font-medium">
+    <a href="alat.html" class="px-5 py-3 border-l-4 border-transparent hover:bg-white/5">Alat</a>
+    <a href="kategori.html" class="px-5 py-3 border-l-4 border-transparent hover:bg-white/5">Kategori</a>
+    <a href="peminjaman.html" class="px-5 py-3 border-l-4 border-[#F2B705] bg-white/10">Peminjaman</a>
+  </nav>
+</aside>
+
+<main class="flex-1 p-5 md:p-10 max-w-5xl">
+  <div class="flex flex-wrap items-end justify-between gap-3 mb-6">
+    <div>
+      <h1 class="judul text-4xl font-bold">Data peminjaman</h1>
+      <p class="text-slate-600">Catat siapa meminjam alat apa, dan kapan harus kembali.</p>
+    </div>
+    <button id="btnTambah" class="bg-[#F2B705] hover:bg-[#d9a404] text-[#1B2733] font-semibold px-4 py-2 rounded-md">Tambah peminjaman</button>
+  </div>
+
+  <div class="bg-white rounded-lg border border-slate-300 overflow-x-auto">
+    <table class="w-full text-left text-sm">
+      <thead class="bg-slate-100 text-slate-600">
+        <tr>
+          <th class="px-4 py-3 font-semibold">Peminjam</th>
+          <th class="px-4 py-3 font-semibold">Alat</th>
+          <th class="px-4 py-3 font-semibold">Tanggal pinjam</th>
+          <th class="px-4 py-3 font-semibold">Tanggal kembali</th>
+          <th class="px-4 py-3"></th>
+        </tr>
+      </thead>
+      <tbody id="isi"></tbody>
+    </table>
+  </div>
+</main>
+
+<dialog id="dlg" class="m-auto w-[min(28rem,92vw)] rounded-lg p-0 shadow-xl">
+  <form id="form" class="p-6 space-y-4">
+    <h2 id="dlgJudul" class="judul text-2xl font-bold"></h2>
+    <label class="block text-sm font-medium">Nama peminjam
+      <input name="nama_peminjam" required class="inp mt-1"></label>
+    <label class="block text-sm font-medium">Alat
+      <select name="id_alat" required class="inp mt-1"></select></label>
+    <div class="grid grid-cols-2 gap-3">
+      <label class="block text-sm font-medium">Tanggal pinjam
+        <input name="tanggal_pinjam" type="date" required class="inp mt-1"></label>
+      <label class="block text-sm font-medium">Tanggal kembali
+        <input name="tanggal_kembali" type="date" required class="inp mt-1"></label>
+    </div>
+    <div class="flex justify-end gap-2 pt-2">
+      <button type="button" id="batal" class="px-4 py-2 rounded-md border border-slate-300">Batal</button>
+      <button class="px-4 py-2 rounded-md bg-[#1B2733] text-white font-semibold">Simpan</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="fixed bottom-5 right-5 hidden px-4 py-3 rounded-md text-white text-sm"></div>
+
+<script>
+// Jika dibuka lewat server (http://localhost:5000) pakai alamat relatif; jika dibuka langsung dari file, arahkan ke server
+const API = location.protocol === "file:" ? "http://localhost:5000/api" : "/api";
+const $ = s => document.querySelector(s);
+let pinjam = [], alat = [], editId = null;
+
+function info(teks, galat = false) {
+  const t = $("#toast");
+  t.textContent = teks;
+  t.className = "fixed bottom-5 right-5 px-4 py-3 rounded-md text-white text-sm " + (galat ? "bg-[#B3261E]" : "bg-[#1B2733]");
+  setTimeout(() => t.classList.add("hidden"), 3000);
+}
+async function req(url, opsi) {
+  let r;
+  try { r = await fetch(API + url, opsi); }
+  catch { throw new Error("Tidak bisa terhubung ke server"); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || "Permintaan gagal");
+  return d;
+}
+const kirim = (m, d) => ({ method: m, headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// Ubah tanggal dari server menjadi YYYY-MM-DD sesuai zona waktu setempat
+function tgl(v) {
+  if (!v) return "";
+  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
+  const d = new Date(v);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+const tampil = v => v ? new Date(tgl(v) + "T00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }) : "-";
+
+async function muat() {
+  try {
+    [pinjam, alat] = await Promise.all([req("/peminjaman"), req("/alat")]);
+    $("[name=id_alat]").innerHTML = alat.map(a => `<option value="${a.id}">${esc(a.nama_alat)}</option>`).join("");
+    gambar();
+  } catch {
+    $("#isi").innerHTML = `<tr><td colspan="5" class="px-4 py-8 text-center text-[#B3261E]">Tidak bisa terhubung ke server. Pastikan backend berjalan di localhost:5000.</td></tr>`;
+  }
+}
+
+function gambar() {
+  if (!pinjam.length) {
+    $("#isi").innerHTML = `<tr><td colspan="5" class="px-4 py-8 text-center text-slate-500">Belum ada peminjaman. Klik "Tambah peminjaman" untuk mencatat yang pertama.</td></tr>`;
+    return;
+  }
+  const nama = id => alat.find(a => a.id == id)?.nama_alat ?? "-";
+  const hariIni = tgl(new Date());
+  $("#isi").innerHTML = pinjam.map(p => {
+    const lewat = tgl(p.tanggal_kembali) < hariIni;
+    return `
+    <tr class="border-t border-slate-200">
+      <td class="px-4 py-3 font-medium">${esc(p.nama_peminjam)}</td>
+      <td class="px-4 py-3">${esc(nama(p.id_alat))}</td>
+      <td class="px-4 py-3">${tampil(p.tanggal_pinjam)}</td>
+      <td class="px-4 py-3 ${lewat ? "text-[#B3261E] font-semibold" : ""}">${tampil(p.tanggal_kembali)}${lewat ? " (lewat)" : ""}</td>
+      <td class="px-4 py-3 text-right whitespace-nowrap">
+        <button onclick="ubah(${p.id})" class="text-[#3D5A73] font-medium hover:underline mr-3">Ubah</button>
+        <button onclick="hapus(${p.id})" class="text-[#B3261E] font-medium hover:underline">Hapus</button>
+      </td>
+    </tr>`;
+  }).join("");
+}
+
+function buka(p) {
+  if (!p && !alat.length) return info("Tambahkan alat terlebih dahulu", true);
+  editId = p?.id ?? null;
+  $("#dlgJudul").textContent = p ? "Ubah peminjaman" : "Tambah peminjaman";
+  const f = $("#form");
+  f.reset();
+  if (p) {
+    f.nama_peminjam.value = p.nama_peminjam ?? "";
+    f.id_alat.value = p.id_alat;
+    f.tanggal_pinjam.value = tgl(p.tanggal_pinjam);
+    f.tanggal_kembali.value = tgl(p.tanggal_kembali);
+  } else {
+    f.tanggal_pinjam.value = tgl(new Date());
+  }
+  $("#dlg").showModal();
+}
+const ubah = id => buka(pinjam.find(p => p.id == id));
+
+async function hapus(id) {
+  if (!confirm("Hapus data peminjaman ini?")) return;
+  try { await req("/peminjaman/" + id, { method: "DELETE" }); info("Peminjaman dihapus"); muat(); }
+  catch (e) { info(e.message, true); }
+}
+
+$("#btnTambah").onclick = () => buka();
+$("#batal").onclick = () => $("#dlg").close();
+$("#form").onsubmit = async e => {
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData(e.target));
+  try {
+    editId ? await req("/peminjaman/" + editId, kirim("PATCH", d)) : await req("/peminjaman", kirim("POST", d));
+    $("#dlg").close();
+    info("Peminjaman disimpan");
+    muat();
+  } catch (e) { info(e.message, true); }
+};
+muat();
+</script>
+</body>
+</html>

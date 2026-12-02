@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Alat · Peminjaman Alat</title>
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<script src="app.js" defer></script>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  body{font-family:'Barlow',system-ui,sans-serif;background:#EEF1F4;color:#1B2733}
+  .judul{font-family:'Barlow Condensed','Barlow',sans-serif;letter-spacing:.01em}
+  dialog::backdrop{background:rgba(27,39,51,.55)}
+  :focus-visible{outline:3px solid #F2B705;outline-offset:2px}
+  .inp{width:100%;border:1px solid #B8C2CC;border-radius:6px;padding:.5rem .75rem;background:#fff}
+  .inp:focus{border-color:#3D5A73}
+</style>
+</head>
+<body class="min-h-screen md:flex">
+
+<aside class="bg-[#1B2733] text-white md:w-56 md:min-h-screen shrink-0">
+  <div class="px-5 py-5 judul text-2xl font-bold">Peminjaman<br>Alat</div>
+  <nav class="flex md:flex-col text-sm font-medium">
+    <a href="alat.html" class="px-5 py-3 border-l-4 border-[#F2B705] bg-white/10">Alat</a>
+    <a href="kategori.html" class="px-5 py-3 border-l-4 border-transparent hover:bg-white/5">Kategori</a>
+    <a href="peminjaman.html" class="px-5 py-3 border-l-4 border-transparent hover:bg-white/5">Peminjaman</a>
+  </nav>
+</aside>
+
+<main class="flex-1 p-5 md:p-10 max-w-6xl">
+  <div class="flex flex-wrap items-end justify-between gap-3 mb-6">
+    <div>
+      <h1 class="judul text-4xl font-bold">Daftar alat</h1>
+      <p class="text-slate-600">Kelola alat, kondisi, stok, dan lokasi penyimpanannya.</p>
+    </div>
+    <button id="btnTambah" class="bg-[#F2B705] hover:bg-[#d9a404] text-[#1B2733] font-semibold px-4 py-2 rounded-md">Tambah alat</button>
+  </div>
+
+  <div class="bg-white rounded-lg border border-slate-300 overflow-x-auto">
+    <table class="w-full text-left text-sm">
+      <thead class="bg-slate-100 text-slate-600">
+        <tr>
+          <th class="px-4 py-3 font-semibold">Nama alat</th>
+          <th class="px-4 py-3 font-semibold">Kategori</th>
+          <th class="px-4 py-3 font-semibold">Kondisi</th>
+          <th class="px-4 py-3 font-semibold text-right">Stok</th>
+          <th class="px-4 py-3 font-semibold">Lokasi</th>
+          <th class="px-4 py-3"></th>
+        </tr>
+      </thead>
+      <tbody id="isi"></tbody>
+    </table>
+  </div>
+</main>
+
+<dialog id="dlg" class="m-auto w-[min(28rem,92vw)] rounded-lg p-0 shadow-xl">
+  <form id="form" class="p-6 space-y-4">
+    <h2 id="dlgJudul" class="judul text-2xl font-bold"></h2>
+    <label class="block text-sm font-medium">Nama alat
+      <input name="nama_alat" required class="inp mt-1"></label>
+    <label class="block text-sm font-medium">Kategori
+      <select name="id_kategori" required class="inp mt-1"></select></label>
+    <div class="grid grid-cols-2 gap-3">
+      <label class="block text-sm font-medium">Kondisi
+        <select name="kondisi" class="inp mt-1">
+          <option>Baik</option><option>Rusak ringan</option><option>Rusak berat</option>
+        </select></label>
+      <label class="block text-sm font-medium">Stok
+        <input name="stock" type="number" min="0" required class="inp mt-1"></label>
+    </div>
+    <label class="block text-sm font-medium">Lokasi
+      <input name="lokasi" class="inp mt-1" placeholder="Contoh: Lemari B, rak 2"></label>
+    <div class="flex justify-end gap-2 pt-2">
+      <button type="button" id="batal" class="px-4 py-2 rounded-md border border-slate-300">Batal</button>
+      <button class="px-4 py-2 rounded-md bg-[#1B2733] text-white font-semibold">Simpan</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="fixed bottom-5 right-5 hidden px-4 py-3 rounded-md text-white text-sm"></div>
+
+<script>
+// Jika dibuka lewat server (http://localhost:5000) pakai alamat relatif; jika dibuka langsung dari file, arahkan ke server
+const API = location.protocol === "file:" ? "http://localhost:5000/api" : "/api";
+const $ = s => document.querySelector(s);
+let alat = [], kategori = [], editId = null;
+
+function info(teks, galat = false) {
+  const t = $("#toast");
+  t.textContent = teks;
+  t.className = "fixed bottom-5 right-5 px-4 py-3 rounded-md text-white text-sm " + (galat ? "bg-[#B3261E]" : "bg-[#1B2733]");
+  setTimeout(() => t.classList.add("hidden"), 3000);
+}
+async function req(url, opsi) {
+  let r;
+  try { r = await fetch(API + url, opsi); }
+  catch { throw new Error("Tidak bisa terhubung ke server"); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || "Permintaan gagal");
+  return d;
+}
+const kirim = (m, d) => ({ method: m, headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+async function muat() {
+  try {
+    [alat, kategori] = await Promise.all([req("/alat"), req("/kategori_alat")]);
+    $("[name=id_kategori]").innerHTML = kategori.map(k => `<option value="${k.id}">${esc(k.nama_kategori)}</option>`).join("");
+    gambar();
+  } catch {
+    $("#isi").innerHTML = `<tr><td colspan="6" class="px-4 py-8 text-center text-[#B3261E]">Tidak bisa terhubung ke server. Pastikan backend berjalan di localhost:5000.</td></tr>`;
+  }
+}
+
+function gambar() {
+  if (!alat.length) {
+    $("#isi").innerHTML = `<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">Belum ada alat. Klik "Tambah alat" untuk memulai.</td></tr>`;
+    return;
+  }
+  const nama = id => kategori.find(k => k.id == id)?.nama_kategori ?? "-";
+  const warna = { "Baik": "bg-emerald-100 text-emerald-800", "Rusak ringan": "bg-amber-100 text-amber-800", "Rusak berat": "bg-red-100 text-red-800" };
+  $("#isi").innerHTML = alat.map(a => `
+    <tr class="border-t border-slate-200">
+      <td class="px-4 py-3 font-medium">${esc(a.nama_alat)}</td>
+      <td class="px-4 py-3">${esc(nama(a.id_kategori))}</td>
+      <td class="px-4 py-3"><span class="px-2 py-0.5 rounded text-xs font-medium ${warna[a.kondisi] ?? "bg-slate-100 text-slate-700"}">${esc(a.kondisi)}</span></td>
+      <td class="px-4 py-3 text-right font-semibold ${a.stock == 0 ? "text-[#B3261E]" : ""}">${esc(a.stock)}</td>
+      <td class="px-4 py-3">${esc(a.lokasi)}</td>
+      <td class="px-4 py-3 text-right whitespace-nowrap">
+        <button onclick="ubah(${a.id})" class="text-[#3D5A73] font-medium hover:underline mr-3">Ubah</button>
+        <button onclick="hapus(${a.id})" class="text-[#B3261E] font-medium hover:underline">Hapus</button>
+      </td>
+    </tr>`).join("");
+}
+
+function buka(a) {
+  if (!a && !kategori.length) return info("Tambahkan kategori terlebih dahulu", true);
+  editId = a?.id ?? null;
+  $("#dlgJudul").textContent = a ? "Ubah alat" : "Tambah alat";
+  const f = $("#form");
+  f.reset();
+  if (a) for (const k of ["nama_alat", "id_kategori", "kondisi", "stock", "lokasi"]) f[k].value = a[k] ?? "";
+  $("#dlg").showModal();
+}
+const ubah = id => buka(alat.find(a => a.id == id));
+
+async function hapus(id) {
+  if (!confirm("Hapus alat ini?")) return;
+  try { await req("/alat/" + id, { method: "DELETE" }); info("Alat dihapus"); muat(); }
+  catch (e) { info(e.message, true); }
+}
+
+$("#btnTambah").onclick = () => buka();
+$("#batal").onclick = () => $("#dlg").close();
+$("#form").onsubmit = async e => {
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData(e.target));
+  try {
+    editId ? await req("/alat/" + editId, kirim("PATCH", d)) : await req("/alat", kirim("POST", d));
+    $("#dlg").close();
+    info("Alat disimpan");
+    muat();
+  } catch (e) { info(e.message, true); }
+};
+muat();
+</script>
+</body>
+</html>
